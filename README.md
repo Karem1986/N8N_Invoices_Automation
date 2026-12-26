@@ -4,7 +4,7 @@ Saves small business owners from typing supplier invoices into a spreadsheet and
 
 Built with n8n (self-hosted in Docker), Claude and Python.
 
-![The workflow in n8n](Invoices_MVP_02.png)
+![The workflow in n8n](Invoice_MVP_02.png)
 
 ## How it works
 
