@@ -1,0 +1,37 @@
+[
+  {
+    "file": "01_clean_bakkerij-jansen.pdf",
+    "supplier": "Bakkerij Jansen B.V.",
+    "invoice_number": "INV-2026-0142",
+    "invoice_date": "2026-09-18",
+    "due_date": "2026-10-02",
+    "currency": "EUR",
+    "subtotal": 435.0,
+    "vat": 39.15,
+    "total": 474.15
+  },
+  {
+    "file": "02_messy_klusbedrijf-de-vries.pdf",
+    "supplier": "Klusbedrijf De Vries",
+    "invoice_number": "2026/0387",
+    "invoice_date": "2026-09-09",
+    "due_date": "2026-10-09",
+    "due_date_note": "not printed; derived from invoice date + 30 days",
+    "currency": "EUR",
+    "subtotal": 2021.7,
+    "vat": 399.36,
+    "total": 2421.06
+  },
+  {
+    "file": "03_foreign_brightline-software.pdf",
+    "supplier": "Brightline Software Ltd",
+    "invoice_number": "BL-10458",
+    "invoice_date": "2026-09-03",
+    "due_date": "2026-10-03",
+    "due_date_note": "not printed; derived from 'Net 30'",
+    "currency": "GBP",
+    "subtotal": 2850.0,
+    "vat": 0.0,
+    "total": 2850.0
+  }
+]

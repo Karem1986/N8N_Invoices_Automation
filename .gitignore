@@ -1,0 +1,9 @@
+# Secrets
+.env
+
+# Raw n8n export (contains account details); the cleaned copy is in workflow/
+Invoice Processor.json
+
+# Private notes and large media
+VOLGENDE-STAPPEN.md
+*.mp4

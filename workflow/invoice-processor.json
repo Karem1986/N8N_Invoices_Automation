@@ -1,0 +1,625 @@
+{
+  "name": "Invoice Processor",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "to:invoices@example.com has:attachment filename:pdf"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -32,
+        0
+      ],
+      "id": "664f54a8-aeab-4fbd-82e4-548a60d2712e",
+      "name": "Gmail Trigger",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "attachment_0",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        160,
+        0
+      ],
+      "id": "facf9f43-9408-4b91-9c42-4c70a4abaeee",
+      "name": "Extract from File",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "text": "={{ $json.text }}",
+        "attributes": {
+          "attributes": [
+            {
+              "name": "supplier",
+              "description": "Company name of the supplier who issued the invoice"
+            },
+            {
+              "name": "invoice_number",
+              "description": "The invoice number exactly as printed"
+            },
+            {
+              "name": "invoice_date",
+              "description": "Invoice date in YYYY-MM-DD format"
+            },
+            {
+              "name": "due_date",
+              "description": "Due date in YYYY-MM-DD. If not printed, calculate it from the payment terms (e.g. \"Net 30\", \"binnen 30 dagen\") and the invoice date"
+            },
+            {
+              "name": "currency",
+              "description": "ISO currency code, e.g. EUR, GBP, USD"
+            },
+            {
+              "name": "subtotal",
+              "type": "number",
+              "description": "Total excluding VAT"
+            },
+            {
+              "name": "vat",
+              "type": "number",
+              "description": "Total VAT amount (sum of all VAT rates)"
+            },
+            {
+              "name": "total",
+              "type": "number",
+              "description": "Total amount to be paid, including VAT"
+            },
+            {
+              "name": "is_invoice",
+              "type": "boolean",
+              "description": "true if this document is an invoice or bill requesting payment. false for quotes, offers, receipts, order confirmations, contracts, newsletters or other documents"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1.2,
+      "position": [
+        592,
+        -128
+      ],
+      "id": "a2b16f00-fa73-4d8a-a7dc-73595f07cd65",
+      "name": "Information Extractor",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "claude-sonnet-5",
+          "cachedResultName": "Claude Sonnet 5"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.6,
+      "position": [
+        640,
+        160
+      ],
+      "id": "494d9967-ef08-4ac6-b7ba-63d1d54a3b34",
+      "name": "Anthropic Chat Model"
+    },
+    {
+      "parameters": {
+        "language": "pythonNative",
+        "pythonCode": "from datetime import date\n\nout = []\nfor item in _items:\n    d = dict(item[\"json\"][\"output\"])\n\n    # Skip documents that are not invoices (quotes, contracts, newsletters...)\n    if str(d.get(\"is_invoice\")).lower() == \"false\":\n        continue\n\n    problems = []\n    d[\"supplier\"] = (d.get(\"supplier\") or \"\").strip().title()\n\n    # Amounts must be numbers, and subtotal + VAT must equal total\n    for k in (\"subtotal\", \"vat\", \"total\"):\n        try:\n            d[k] = round(float(d.get(k)), 2)\n        except (TypeError, ValueError):\n            d[k] = None\n            problems.append(f\"{k} missing\")\n    if None not in (d[\"subtotal\"], d[\"vat\"], d[\"total\"]):\n        if abs(d[\"subtotal\"] + d[\"vat\"] - d[\"total\"]) > 0.02:\n            problems.append(\"subtotal + VAT does not equal total\")\n\n    # Dates must be YYYY-MM-DD\n    parsed = {}\n    for k in (\"invoice_date\", \"due_date\"):\n        try:\n            parsed[k] = date.fromisoformat(d.get(k) or \"\")\n        except ValueError:\n            problems.append(f\"{k} invalid\")\n\n    days_left = (parsed[\"due_date\"] - date.today()).days if \"due_date\" in parsed else None\n\n    # Why does this invoice need attention?\n    reasons = []\n    if (d[\"total\"] or 0) > 1000:\n        reasons.append(\"amount over 1000\")\n    if days_left is not None:\n        if days_left < 0:\n            reasons.append(f\"overdue by {-days_left} days\")\n        elif days_left <= 7:\n            reasons.append(f\"due in {days_left} days\")\n\n    d[\"days_until_due\"] = days_left\n    d[\"needs_attention\"] = bool(problems or reasons)\n    if problems:\n        d[\"status\"] = \"CHECK: \" + \"; \".join(problems) + \" (alert sent)\"\n    elif reasons:\n        d[\"status\"] = \"ACTION: \" + \"; \".join(reasons) + \" (alert sent)\"\n    else:\n        d[\"status\"] = \"OK\"\n    out.append({\"json\": d})\n\nreturn out"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1008,
+        -176
+      ],
+      "id": "1d779feb-55e6-40a6-9021-494c48ef20dc",
+      "name": "Validate"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Invoice Log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Received": "={{ $('Gmail Trigger').item.json.date }}",
+            "Supplier": "={{ $json.supplier }}",
+            "Invoice #": "={{ $json.invoice_number }}",
+            "Invoice date": "={{ $json.invoice_date }}",
+            "Due date": "={{ $json.due_date }}",
+            "Currency": "={{ $json.currency }}",
+            "Subtotal": "={{ $json.subtotal }}",
+            "VAT": "={{ $json.vat }}",
+            "Total": "={{ $json.total }}",
+            "Status": "={{ $json.status }}",
+            "File": "={{ $('Gmail Trigger').item.binary.attachment_0.fileName }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Received",
+              "displayName": "Received",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Supplier",
+              "displayName": "Supplier",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Invoice #",
+              "displayName": "Invoice #",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Invoice date",
+              "displayName": "Invoice date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Due date",
+              "displayName": "Due date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Currency",
+              "displayName": "Currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Subtotal",
+              "displayName": "Subtotal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "VAT",
+              "displayName": "VAT",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Total",
+              "displayName": "Total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Status",
+              "displayName": "Status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "File",
+              "displayName": "File",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1216,
+        -48
+      ],
+      "id": "877dccc6-7b6b-4252-b9f3-5e13b7c59706",
+      "name": "Append row in sheet",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "913895b7-7ed2-4f4e-817c-1fd3d32fbaee",
+              "leftValue": "={{ $('Validate').item.json.needs_attention }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "07b00ca8-a1b4-4978-9c9a-7da8796017d3",
+              "leftValue": "={{ $runIndex }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1440,
+        -48
+      ],
+      "id": "058fad4e-40fa-4f3e-b594-2030fb8608c5",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "sendTo": "alerts@example.com",
+        "subject": "=Invoice needs attention: {{ $('Validate').item.json.supplier }}",
+        "emailType": "text",
+        "message": "=Supplier: {{ $('Validate').item.json.supplier }}\nInvoice #: {{ $('Validate').item.json.invoice_number }}\nAmount: {{ $('Validate').item.json.currency }} {{ $('Validate').item.json.total.toLocaleString('en-US', {minimumFractionDigits: 2}) }}\nDue: {{ $('Validate').item.json.due_date }} ({{ $('Validate').item.json.days_until_due }} days)\nStatus: {{ $('Validate').item.json.status }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1648,
+        -208
+      ],
+      "id": "0f679500-5cca-480a-8616-e6c7fffac931",
+      "name": "Send a message",
+      "retryOnFail": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "d52d3ba8-8c2c-4fdc-93c2-4b23a3a940a5",
+              "leftValue": "={{ $json.output.is_invoice }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        832,
+        0
+      ],
+      "id": "64bd56da-e64e-429f-8b16-926a4d5f52bf",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $('Gmail Trigger').item.json.id }}",
+        "labelIds": []
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1008,
+        128
+      ],
+      "id": "8656b16b-1ff9-4917-9fec-32a10aeb5381",
+      "name": "Add label to message"
+    },
+    {
+      "parameters": {
+        "operation": "removeLabels",
+        "messageId": "={{ $('Gmail Trigger').item.json.id }}",
+        "labelIds": []
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1232,
+        224
+      ],
+      "id": "15c17726-79f5-469e-8ae8-7d7bd86dd84f",
+      "name": "Remove label from message"
+    },
+    {
+      "parameters": {
+        "operation": "removeItemsSeenInPreviousExecutions",
+        "dedupeValue": "={{ $json.supplier }}-{{ $json.invoice_number }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.removeDuplicates",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        -304
+      ],
+      "id": "c21b53cd-d329-4349-ab15-c8cc482f06bf",
+      "name": "Remove Duplicates"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "e8853902-fe09-4cfd-be9c-0ecf62b5c612",
+              "leftValue": "={{ ($json.text || '').trim() }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        384,
+        0
+      ],
+      "id": "f346a565-b2b3-4e10-86d4-b54da2a61405",
+      "name": "Heeft tekst?"
+    },
+    {
+      "parameters": {
+        "operation": "addLabels",
+        "messageId": "={{ $('Gmail Trigger').item.json.id }}",
+        "labelIds": []
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        384,
+        272
+      ],
+      "id": "e9605875-b329-409e-ac5a-402a0df3a685",
+      "name": "Label: handmatig nakijken"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Heeft tekst?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anthropic Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Information Extractor",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Information Extractor": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate": {
+      "main": [
+        [
+          {
+            "node": "Remove Duplicates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row in sheet": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Validate",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Add label to message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Add label to message": {
+      "main": [
+        [
+          {
+            "node": "Remove label from message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Duplicates": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Heeft tekst?": {
+      "main": [
+        [
+          {
+            "node": "Information Extractor",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Label: handmatig nakijken",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "nodeGroups": []
+}
