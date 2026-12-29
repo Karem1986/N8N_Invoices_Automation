@@ -34,6 +34,8 @@ Tested on three fictional invoices: a clean Dutch one, a messy Dutch one with tw
 
 Three invoices is an initial MVP test. A larger test set is the next step.
 
+We need both tests: pydantic and pytests. One checks the correct type whereas pytests check the correct values because AI can read wrong.
+
 ## Run it yourself
 
 1. Copy `.env.example` to `.env` and set `RUNNERS_TOKEN` to a long random value.
