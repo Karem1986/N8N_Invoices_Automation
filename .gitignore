@@ -7,3 +7,20 @@ Invoice Processor.json
 # Private notes and large media
 VOLGENDE-STAPPEN.md
 *.mp4
+
+# .venv
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# --- Python & PySpark Runtimes ---
+# Prevents compilation cache and virtual environment bloat
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+env/
+venv/
+.env.local
